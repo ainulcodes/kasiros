@@ -2,10 +2,13 @@
 -- Every tenant-scoped table has FORCE RLS + a policy keyed on current_setting('app.tenant_id').
 -- Migrations run as a superuser, which bypasses RLS by default.
 
+-- Password strong enough to satisfy managed Postgres (e.g. Neon control-plane
+-- password policy). Local dev docker-compose + .env must use the same value.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'kasiros_app') THEN
-    CREATE ROLE kasiros_app LOGIN PASSWORD 'kasiros_app' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    CREATE ROLE kasiros_app LOGIN PASSWORD 'KasirosApp_Dev_2024!Managed'
+      NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
   END IF;
 END
 $$;
