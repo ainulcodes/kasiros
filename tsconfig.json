@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "paths": {
+      "@kasiros/db": ["./packages/db/src"],
+      "@kasiros/contracts": ["./packages/contracts/src"]
+    }
+  },
+  "include": ["apps/**/*", "packages/**/*"]
+}

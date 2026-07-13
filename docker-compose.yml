@@ -1,0 +1,114 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: kasiros_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-kasiros}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - '5433:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-kasiros}']
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    container_name: kasiros_redis
+    ports:
+      - '6380:6379'
+
+  jaeger:
+    # All-in-one Jaeger: native OTLP receiver + UI in a single container.
+    # UI:  http://localhost:16687
+    # OTLP HTTP ingress (called by api / web workers): http://jaeger:4318
+    image: jaegertracing/all-in-one:1.60
+    container_name: kasiros_jaeger
+    environment:
+      COLLECTOR_OTLP_ENABLED: 'true'
+    ports:
+      - '16687:16686'   # Jaeger UI (host: 16687 to avoid clashes)
+      - '4318:4318'     # OTLP HTTP — used by the api
+
+  migrate:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: kasiros_migrate
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      MIGRATIONS_DATABASE_URL: postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-kasiros}
+    volumes:
+      - .:/workspace:cached
+      - /workspace/node_modules
+    command: sh -c "cd /workspace && pnpm --filter @kasiros/db migrate"
+    restart: 'no'
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: kasiros_api
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://kasiros_app:kasiros_app@db:5432/${POSTGRES_DB:-kasiros}
+      ANALYTICS_DATABASE_URL: postgres://kasiros_analytics:kasiros_analytics@db:5432/${POSTGRES_DB:-kasiros}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:-changeme}
+      OTEL_SERVICE_NAME: kasiros-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_RESOURCE_ATTRIBUTES: deployment.environment=local
+    ports:
+      - '4000:4000'
+    volumes:
+      - .:/workspace:cached
+      - /workspace/node_modules
+    command: sh -c "cd /workspace && pnpm --filter api dev"
+    healthcheck:
+      # 127.0.0.1 (not localhost): alpine resolves localhost to IPv6 first, and
+      # fastify binds 0.0.0.0 (IPv4 only) by default.
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:4000/health >/dev/null 2>&1 || exit 1']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 30s
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: kasiros_web
+    depends_on:
+      api:
+        condition: service_started
+    environment:
+      NODE_ENV: development
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+    ports:
+      - '3001:3000'
+    volumes:
+      - .:/workspace:cached
+      - /workspace/node_modules
+    command: sh -c "cd /workspace && pnpm --filter web dev"
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:3000/api/healthz >/dev/null 2>&1 || exit 1']
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 45s
+
+volumes:
+  db-data:

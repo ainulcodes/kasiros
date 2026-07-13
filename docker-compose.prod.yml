@@ -1,0 +1,55 @@
+# Production-posture compose. Layers ON TOP of docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Differences vs. dev:
+#   • No bind mount — images contain everything they need.
+#   • NODE_ENV=production on api + web → triggers env validation strictness
+#     (validateEnv refuses dev `JWT_SECRET=changeme` and `postgres` superuser).
+#   • Multi-stage Dockerfiles do `pnpm typecheck` (api) and `next build` (web).
+#   • `restart: unless-stopped` so a crash auto-recovers.
+#   • Dev-only services (jaeger, migrate volume-mount) keep their dev definitions
+#     unless overridden — the migrate one-shot still works fine in prod.
+#
+# Required env (set in `.env.production` or pass to compose via --env-file):
+#   POSTGRES_PASSWORD       — must NOT be the dev default
+#   JWT_SECRET              — strong random (used to sign every JWT minted by /v1/auth/login)
+#   NEXT_PUBLIC_API_URL     — public-facing API origin (baked into the web bundle)
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+      target: runtime
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://kasiros_app:kasiros_app@db:5432/${POSTGRES_DB:-kasiros}
+      ANALYTICS_DATABASE_URL: postgres://kasiros_analytics:kasiros_analytics@db:5432/${POSTGRES_DB:-kasiros}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?must set JWT_SECRET in production}
+      OTEL_SERVICE_NAME: kasiros-api
+      # OTel endpoint optional in prod — leave unset to disable.
+    volumes: []
+    command: []
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: runtime
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:4000}
+    volumes: []
+    command: []
+    restart: unless-stopped
+
+  db:
+    restart: unless-stopped
+
+  redis:
+    restart: unless-stopped

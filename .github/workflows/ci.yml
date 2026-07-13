@@ -1,0 +1,171 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: vitest + smoke
+    runs-on: ubuntu-latest
+
+    # Same versions + ports as `docker compose up` — keeps CI behavior identical
+    # to `pnpm dev` locally.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kasiros
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kasiros"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+      redis:
+        image: redis:7-alpine
+        ports: ['6380:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      JWT_SECRET: changeme
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: kasiros
+      DATABASE_URL: postgres://kasiros_app:kasiros_app@localhost:5433/kasiros
+      MIGRATIONS_DATABASE_URL: postgres://postgres:postgres@localhost:5433/kasiros
+      ANALYTICS_DATABASE_URL: postgres://kasiros_analytics:kasiros_analytics@localhost:5433/kasiros
+      REDIS_URL: redis://localhost:6380
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+      NEXT_PUBLIC_JWT_SECRET: changeme
+      # Tests + smoke run on host node; skip background relay/rate-limit to
+      # avoid flaky timing in CI.
+      RELAY_DISABLED: 'true'
+      RATE_LIMIT_DISABLED: 'true'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+          run_install: false
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Apply migrations
+        run: pnpm --filter @kasiros/db migrate
+
+      - name: Vitest (api)
+        run: pnpm --filter api test
+
+      - name: Start API in background
+        run: |
+          (cd apps/api && pnpm dev) > /tmp/api.log 2>&1 &
+          echo $! > /tmp/api.pid
+
+      - name: Start Web in background
+        run: |
+          (cd apps/web && pnpm dev) > /tmp/web.log 2>&1 &
+          echo $! > /tmp/web.pid
+
+      - name: Wait for API + Web
+        run: |
+          for i in $(seq 1 30); do
+            api_ok=0; web_ok=0
+            curl -fsS http://localhost:4000/health >/dev/null 2>&1 && api_ok=1
+            curl -fsS -o /dev/null http://localhost:3001/ && web_ok=1
+            if [ "$api_ok" = "1" ] && [ "$web_ok" = "1" ]; then
+              echo "stack ready (api+web up)"
+              exit 0
+            fi
+            echo "waiting… api=$api_ok web=$web_ok"
+            sleep 3
+          done
+          echo "::error::stack failed to come up"
+          echo '=== api log ==='; tail -100 /tmp/api.log || true
+          echo '=== web log ==='; tail -100 /tmp/web.log || true
+          exit 1
+
+      - name: Smoke (every script)
+        run: |
+          fail=0
+          for s in \
+            smoke \
+            smoke-cross-engine \
+            smoke-ui \
+            smoke-pos-ui \
+            smoke-mgmt-ui \
+            smoke-refund-ui \
+            smoke-variants-ui \
+            smoke-settings-ui \
+            smoke-reports \
+            smoke-movements-filters \
+            smoke-split-payment \
+            smoke-void-shift \
+            smoke-procurement \
+            smoke-finance \
+            smoke-tax \
+            smoke-customer \
+            smoke-tables \
+            smoke-procurement-engine \
+            smoke-hr \
+            smoke-batches \
+            smoke-sync \
+            smoke-auth
+          do
+            echo "::group::$s"
+            if node "scripts/$s.mjs"; then
+              echo "::endgroup::"
+            else
+              echo "::endgroup::"
+              echo "::error::$s failed"
+              fail=$((fail + 1))
+            fi
+          done
+          exit $fail
+
+      - name: Dump server logs on failure
+        if: failure()
+        run: |
+          echo '=== api log ==='; tail -300 /tmp/api.log || true
+          echo '=== web log ==='; tail -300 /tmp/web.log || true
+
+      - name: Stop background servers
+        if: always()
+        run: |
+          kill "$(cat /tmp/api.pid 2>/dev/null || echo 0)" 2>/dev/null || true
+          kill "$(cat /tmp/web.pid 2>/dev/null || echo 0)" 2>/dev/null || true

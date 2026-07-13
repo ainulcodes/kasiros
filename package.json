@@ -1,0 +1,38 @@
+{
+  "name": "kasiros",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@9.9.0",
+  "scripts": {
+    "dev": "concurrently \"pnpm --filter api dev\" \"pnpm --filter web dev\"",
+    "dev:api": "pnpm --filter api dev",
+    "dev:web": "pnpm --filter web dev",
+    "build": "pnpm --filter api build && pnpm --filter web build",
+    "lint": "eslint . --ext .ts,.tsx",
+    "typecheck": "tsc --noEmit -p apps/api/tsconfig.json",
+    "migrate": "pnpm --filter @kasiros/db migrate",
+    "test:vitest": "pnpm --filter api test",
+    "test:smoke": "for s in smoke smoke-cross-engine smoke-ui smoke-pos-ui smoke-mgmt-ui smoke-refund-ui smoke-variants-ui smoke-settings-ui smoke-reports smoke-movements-filters smoke-split-payment smoke-void-shift smoke-procurement smoke-finance smoke-tax smoke-customer smoke-tables smoke-procurement-engine smoke-hr smoke-batches smoke-sync smoke-auth; do printf '%-30s ' \"$s\"; node scripts/$s.mjs 2>&1 | tail -1; done",
+    "test": "pnpm test:vitest && pnpm test:smoke",
+    "e2e": "playwright test",
+    "e2e:ui": "playwright test --ui",
+    "e2e:install": "playwright install chromium",
+    "docker:dev": "docker compose up --build",
+    "docker:prod": "docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d",
+    "docker:down": "docker compose down"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.48.0",
+    "@typescript-eslint/eslint-plugin": "^7.18.0",
+    "@typescript-eslint/parser": "^7.18.0",
+    "concurrently": "^8.2.2",
+    "eslint": "^8.57.0",
+    "eslint-plugin-boundaries": "^4.2.2",
+    "prettier": "^3.0.0",
+    "typescript": "^5.6.2"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ]
+}
