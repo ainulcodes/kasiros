@@ -1,0 +1,55 @@
+# Fly.io deployment for the Fastify API.
+# Free tier: 1 shared-cpu-1x, 256MB RAM, always-on when min_machines_running=1.
+# Deploy from repo root:  fly deploy -c apps/api/fly.toml --dockerfile apps/api/Dockerfile
+app = "kasiros-api"
+primary_region = "sin"    # Singapore — closest to Indonesian merchants
+
+[build]
+  dockerfile = "apps/api/Dockerfile"
+  # Fly always builds from the repo root regardless of where fly.toml lives.
+
+[env]
+  NODE_ENV = "production"
+  PORT = "4000"
+  # Disable the background relay + rate limit on free-tier deploys (Redis
+  # free quota is small; the relay needs a persistent worker). Both can be
+  # re-enabled after upgrading Redis.
+  RELAY_DISABLED = "true"
+  RATE_LIMIT_DISABLED = "true"
+  # APP_BASE_URL is baked into password-reset + verification email links.
+  # Point it at your Vercel domain once known:
+  #   fly secrets set APP_BASE_URL=https://kasiros.vercel.app
+  # SUPPORT_EMAIL surfaces in /admin/me/account-status.
+  SUPPORT_EMAIL = "support@kasiros.local"
+
+[http_service]
+  internal_port = 4000
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1     # keep one machine warm to avoid POS cold-start pain
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "requests"
+    hard_limit = 200
+    soft_limit = 150
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "15s"
+    method = "GET"
+    path = "/health"
+    protocol = "http"
+    timeout = "3s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+# Migrations run as a one-off command before deploy — same pattern as your
+# docker-compose kasiros_migrate service. Run manually with:
+#   fly ssh console -C 'pnpm --filter @kasiros/db migrate'
+# or add a `release_command` in the [deploy] block if you want it automatic:
+[deploy]
+  release_command = "pnpm --filter @kasiros/db migrate"

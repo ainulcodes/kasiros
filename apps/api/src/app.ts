@@ -25,7 +25,15 @@ export type BuildOptions = {
 export async function buildApp(opts: BuildOptions = {}): Promise<FastifyInstance> {
   const server = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
 
-  await server.register(cors, { origin: true });
+  // CORS — in dev, reflect any origin (handy for docker + host access). In
+  // prod, restrict to the comma-separated list in CORS_ORIGINS (e.g. the
+  // Vercel deployment URL). Set on Fly with:
+  //   fly secrets set CORS_ORIGINS=https://kasiros.vercel.app,https://kasiros.example.com
+  const corsOrigins = process.env.CORS_ORIGINS?.split(',').map((o) => o.trim()).filter(Boolean);
+  await server.register(cors, {
+    origin: corsOrigins && corsOrigins.length > 0 ? corsOrigins : true,
+    credentials: true
+  });
   await server.register(helmet);
   if (!opts.disableRateLimit && process.env.RATE_LIMIT_DISABLED !== 'true') {
     await server.register(rateLimitPlugin);

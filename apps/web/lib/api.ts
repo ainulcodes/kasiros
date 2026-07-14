@@ -48,7 +48,12 @@ export async function apiCall<T>(path: string, opts: ApiCallOptions = {}): Promi
     }
   }
 
-  const headers: Record<string, string> = { accept: 'application/json' };
+  const headers: Record<string, string> = {
+    accept: 'application/json',
+    // Bypass ngrok's free-tier browser interstitial when the API is tunneled
+    // through *.ngrok-free.dev / *.ngrok-free.app. Harmless on other hosts.
+    'ngrok-skip-browser-warning': 'true'
+  };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   if (method === 'POST' || method === 'PATCH' || method === 'DELETE') {
