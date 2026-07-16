@@ -89,13 +89,19 @@ const NAV: NavItem[] = [
 
 export function Sidebar({
   activeEngines,
-  userPermissions
+  userPermissions,
+  open = false,
+  onClose
 }: {
   activeEngines: ReadonlySet<string>;
   // Flat set of permission codes the current user's roles unlock across all
   // active engines. Sourced from /v1/admin/me/capabilities. An empty/undefined
   // set hides every gated item — only the always-visible Dashboard remains.
   userPermissions: ReadonlySet<string>;
+  // Mobile drawer state: hidden by default (< md), slides in when `open`.
+  // Desktop (md+) ignores these — sidebar is always visible.
+  open?: boolean;
+  onClose?: () => void;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -108,7 +114,25 @@ export function Sidebar({
   });
 
   return (
-    <aside className="flex h-screen w-64 flex-col border-r bg-card">
+    <>
+      {/* Mobile backdrop — visible only when open on small screens. */}
+      {open && (
+        <div
+          className="fixed inset-0 z-30 bg-black/40 md:hidden"
+          onClick={onClose}
+          aria-hidden
+        />
+      )}
+      <aside
+        className={cn(
+          'flex h-screen w-64 flex-col border-r bg-card',
+          // Mobile: fixed drawer that slides in/out
+          'fixed inset-y-0 left-0 z-40 transition-transform',
+          // Desktop: normal in-flow, always visible
+          'md:relative md:translate-x-0',
+          open ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        )}
+      >
       <div className="flex items-center gap-2 border-b px-5 py-4">
         <CreditCard className="h-5 w-5" />
         <span className="text-base font-semibold">KasirOS</span>
@@ -132,6 +156,7 @@ export function Sidebar({
             <Link
               key={item.href}
               href={item.href}
+              onClick={onClose}
               className={cn(
                 'mb-1 flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
                 isActive
@@ -185,6 +210,7 @@ export function Sidebar({
         </button>
       </div>
     </aside>
+    </>
   );
 }
 

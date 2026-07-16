@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Menu } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { useApi } from '@/lib/queries';
 import { ApiCallError } from '@/lib/api';
@@ -60,13 +61,47 @@ export default function PlatformLayout({ children }: { children: React.ReactNode
   }
 
   return (
+    <PlatformShell
+      platformRoles={me.data.data.user.platform_roles}
+      platformPermissions={platformPerms}
+    >
+      {children}
+    </PlatformShell>
+  );
+}
+
+function PlatformShell({
+  platformRoles,
+  platformPermissions,
+  children
+}: {
+  platformRoles: string[];
+  platformPermissions: ReadonlySet<string>;
+  children: React.ReactNode;
+}) {
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  return (
     <div className="flex h-screen overflow-hidden">
       <PlatformSidebar
-        platformRoles={me.data.data.user.platform_roles}
-        platformPermissions={platformPerms}
+        platformRoles={platformRoles}
+        platformPermissions={platformPermissions}
+        open={mobileOpen}
+        onClose={() => setMobileOpen(false)}
       />
       <main className="flex-1 overflow-y-auto bg-muted/20">
-        <div className="mx-auto max-w-6xl p-6">{children}</div>
+        <div className="sticky top-0 z-20 flex items-center gap-3 border-b bg-card px-4 py-3 md:hidden">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-md border hover:bg-accent"
+            aria-label="Open menu"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+          <span className="text-sm font-semibold">Platform Console</span>
+        </div>
+        <div className="mx-auto max-w-6xl p-4 md:p-6">{children}</div>
       </main>
     </div>
   );

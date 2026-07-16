@@ -34,10 +34,14 @@ const NAV: NavItem[] = [
 
 export function PlatformSidebar({
   platformRoles,
-  platformPermissions
+  platformPermissions,
+  open = false,
+  onClose
 }: {
   platformRoles: string[];
   platformPermissions: ReadonlySet<string>;
+  open?: boolean;
+  onClose?: () => void;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -46,7 +50,22 @@ export function PlatformSidebar({
   const visible = NAV.filter((item) => !item.requires || platformPermissions.has(item.requires));
 
   return (
-    <aside className="flex h-screen w-64 flex-col border-r bg-card">
+    <>
+      {open && (
+        <div
+          className="fixed inset-0 z-30 bg-black/40 md:hidden"
+          onClick={onClose}
+          aria-hidden
+        />
+      )}
+      <aside
+        className={cn(
+          'flex h-screen w-64 flex-col border-r bg-card',
+          'fixed inset-y-0 left-0 z-40 transition-transform',
+          'md:relative md:translate-x-0',
+          open ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        )}
+      >
       <div className="flex items-center gap-2 border-b px-5 py-4">
         <ShieldCheck className="h-5 w-5 text-primary" />
         <div>
@@ -63,6 +82,7 @@ export function PlatformSidebar({
           return (
             <Link
               key={item.href}
+              onClick={onClose}
               href={item.href}
               className={cn(
                 'mb-1 flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
@@ -110,5 +130,6 @@ export function PlatformSidebar({
         </button>
       </div>
     </aside>
+    </>
   );
 }
